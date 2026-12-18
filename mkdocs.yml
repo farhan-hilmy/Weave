@@ -1,0 +1,49 @@
+site_name: Weave
+site_description: One project. Every AI. One shared intelligence.
+site_url: https://farhan-hilmy.github.io/Weave/
+repo_url: https://github.com/farhan-hilmy/Weave
+repo_name: farhan-hilmy/Weave
+edit_uri: edit/main/docs/
+
+nav:
+  - Home: index.md
+  - Getting started: getting-started.md
+  - Connecting AI clients: connecting-ai-clients.md
+  - Configuration: configuration.md
+  - Architecture: architecture.md
+  - Security: security.md
+  - API reference:
+      - MCP: api/mcp.md
+      - REST API: api/rest.md
+      - App API: api/app.md
+
+theme:
+  name: material
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+    - search.highlight
+
+markdown_extensions:
+  - admonition
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.superfences
+  - pymdownx.highlight
