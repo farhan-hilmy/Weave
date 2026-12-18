@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -56,17 +58,28 @@ type Gemini struct {
 	Model   string
 	BaseURL string
 	HTTP    *http.Client
+	// RetryDelays are the waits before each retry of a temporary failure
+	// (HTTP 429/500/502/503/504); len(RetryDelays)+1 attempts in total.
+	RetryDelays []time.Duration
 }
+
+// DefaultRetryDelays gives 3 attempts: Gemini often answers 503 ("high
+// demand") for a few seconds at a time.
+var DefaultRetryDelays = []time.Duration{2 * time.Second, 5 * time.Second}
+
+// maxRetryAfter caps how long a Retry-After header can make us wait.
+const maxRetryAfter = 10 * time.Second
 
 func NewGemini(apiKey, modelName string) *Gemini {
 	if modelName == "" {
 		modelName = DefaultModel
 	}
 	return &Gemini{
-		APIKey:  apiKey,
-		Model:   modelName,
-		BaseURL: DefaultBaseURL,
-		HTTP:    &http.Client{Timeout: 3 * time.Minute},
+		APIKey:      apiKey,
+		Model:       modelName,
+		BaseURL:     DefaultBaseURL,
+		HTTP:        &http.Client{Timeout: 3 * time.Minute},
+		RetryDelays: DefaultRetryDelays,
 	}
 }
 
@@ -176,7 +189,64 @@ type generateResponse struct {
 
 // generate sends the prompt and returns the concatenated response text
 // (non-thought parts of the first candidate), like the SDK's response.text.
+// Temporary API failures are retried after RetryDelays.
 func (g *Gemini) generate(ctx context.Context, prompt string) (string, error) {
+	payload, err := g.requestBody(prompt)
+	if err != nil {
+		return "", err
+	}
+
+	for attempt := 0; ; attempt++ {
+		text, retryAfter, err := g.generateOnce(ctx, payload)
+		if err == nil {
+			return text, nil
+		}
+		var tmp *temporaryError
+		if !errors.As(err, &tmp) || attempt >= len(g.RetryDelays) {
+			if attempt > 0 {
+				return "", fmt.Errorf("%w (after %d attempts)", err, attempt+1)
+			}
+			return "", err
+		}
+
+		wait := g.RetryDelays[attempt]
+		if retryAfter > wait {
+			wait = min(retryAfter, maxRetryAfter)
+		}
+		log.Printf("gemini: %v; retrying in %s (attempt %d of %d)", err, wait, attempt+2, len(g.RetryDelays)+1)
+		select {
+		case <-ctx.Done():
+			return "", fmt.Errorf("%w (gave up waiting to retry: %v)", err, ctx.Err())
+		case <-time.After(wait):
+		}
+	}
+}
+
+// temporaryError marks an API failure worth retrying.
+type temporaryError struct{ err error }
+
+func (e *temporaryError) Error() string { return e.err.Error() }
+func (e *temporaryError) Unwrap() error { return e.err }
+
+func isTemporaryStatus(code int) bool {
+	switch code {
+	case http.StatusTooManyRequests, http.StatusInternalServerError, http.StatusBadGateway,
+		http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
+	}
+	return false
+}
+
+// retryAfter parses a Retry-After header given in seconds; 0 if absent.
+func retryAfter(h http.Header) time.Duration {
+	secs, err := strconv.Atoi(strings.TrimSpace(h.Get("Retry-After")))
+	if err != nil || secs <= 0 {
+		return 0
+	}
+	return time.Duration(secs) * time.Second
+}
+
+func (g *Gemini) requestBody(prompt string) ([]byte, error) {
 	reqBody := map[string]any{
 		"systemInstruction": content{Parts: []part{{Text: systemInstruction}}},
 		"contents":          []content{{Role: "user", Parts: []part{{Text: prompt}}}},
@@ -185,15 +255,16 @@ func (g *Gemini) generate(ctx context.Context, prompt string) (string, error) {
 			"responseSchema":   responseSchema,
 		},
 	}
-	payload, err := json.Marshal(reqBody)
-	if err != nil {
-		return "", err
-	}
+	return json.Marshal(reqBody)
+}
 
+// generateOnce makes one generateContent call. Retryable failures are
+// returned as *temporaryError, with the server's Retry-After hint if any.
+func (g *Gemini) generateOnce(ctx context.Context, payload []byte) (string, time.Duration, error) {
 	url := fmt.Sprintf("%s/models/%s:generateContent", strings.TrimRight(g.BaseURL, "/"), g.Model)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("x-goog-api-key", g.APIKey)
@@ -201,28 +272,30 @@ func (g *Gemini) generate(ctx context.Context, prompt string) (string, error) {
 
 	resp, err := g.HTTP.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("gemini request failed: %w", err)
+		return "", 0, fmt.Errorf("gemini request failed: %w", err)
 	}
 	defer resp.Body.Close()
 
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return "", fmt.Errorf("read gemini response: %w", err)
+		return "", 0, fmt.Errorf("read gemini response: %w", err)
 	}
 
 	var out generateResponse
-	if err := json.Unmarshal(raw, &out); err != nil {
-		if resp.StatusCode >= 300 {
-			return "", fmt.Errorf("gemini API error (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(raw)))
-		}
-		return "", fmt.Errorf("decode gemini response: %w", err)
-	}
-	if resp.StatusCode >= 300 || out.Error != nil {
+	decodeErr := json.Unmarshal(raw, &out)
+	if resp.StatusCode >= 300 || (decodeErr == nil && out.Error != nil) {
 		msg := strings.TrimSpace(string(raw))
-		if out.Error != nil && out.Error.Message != "" {
+		if decodeErr == nil && out.Error != nil && out.Error.Message != "" {
 			msg = out.Error.Message
 		}
-		return "", fmt.Errorf("gemini API error (HTTP %d): %s", resp.StatusCode, msg)
+		apiErr := fmt.Errorf("gemini API error (HTTP %d): %s", resp.StatusCode, msg)
+		if isTemporaryStatus(resp.StatusCode) {
+			return "", retryAfter(resp.Header), &temporaryError{apiErr}
+		}
+		return "", 0, apiErr
+	}
+	if decodeErr != nil {
+		return "", 0, fmt.Errorf("decode gemini response: %w", decodeErr)
 	}
 
 	var sb strings.Builder
@@ -233,7 +306,7 @@ func (g *Gemini) generate(ctx context.Context, prompt string) (string, error) {
 			}
 		}
 	}
-	return sb.String(), nil
+	return sb.String(), 0, nil
 }
 
 // parseCandidates validates and normalizes the model's JSON output the same

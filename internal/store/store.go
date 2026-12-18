@@ -76,10 +76,24 @@ func (s *Store) Write(db *model.Database) error {
 	if err := os.WriteFile(tmp, data, 0o644); err != nil {
 		return fmt.Errorf("write database: %w", err)
 	}
-	if err := os.Rename(tmp, s.file); err != nil {
+	if err := renameWithRetry(tmp, s.file); err != nil {
 		return fmt.Errorf("replace database: %w", err)
 	}
 	return nil
+}
+
+// renameWithRetry retries os.Rename briefly. On Windows, replacing a file
+// fails with "Access is denied" while another process (antivirus, an
+// indexer, an editor) has it open for a moment.
+func renameWithRetry(from, to string) error {
+	var err error
+	for attempt := range 10 {
+		if err = os.Rename(from, to); err == nil {
+			return nil
+		}
+		time.Sleep(time.Duration(attempt+1) * 20 * time.Millisecond)
+	}
+	return err
 }
 
 // Reset overwrites the database with fresh demo data.

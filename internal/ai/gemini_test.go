@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"weave/internal/model"
 )
@@ -95,6 +96,93 @@ func TestExtractSurfacesAPIErrors(t *testing.T) {
 	_, err := g.Extract(context.Background(), model.Source{}, nil)
 	if err == nil || !strings.Contains(err.Error(), "API key not valid") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func okResponse(w http.ResponseWriter) {
+	json.NewEncoder(w).Encode(map[string]any{
+		"candidates": []any{map[string]any{"content": map[string]any{"parts": []any{
+			map[string]any{"text": `[{"proposedTitle":"T","proposedContent":"C"}]`},
+		}}}},
+	})
+}
+
+func TestRetriesTemporaryErrors(t *testing.T) {
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		switch calls {
+		case 1:
+			w.WriteHeader(http.StatusServiceUnavailable)
+			w.Write([]byte(`{"error":{"code":503,"message":"high demand"}}`))
+		case 2:
+			w.WriteHeader(http.StatusTooManyRequests)
+			w.Write([]byte(`{"error":{"code":429,"message":"slow down"}}`))
+		default:
+			okResponse(w)
+		}
+	}))
+	defer srv.Close()
+
+	g := NewGemini("k", "")
+	g.BaseURL = srv.URL
+	g.RetryDelays = []time.Duration{time.Millisecond, time.Millisecond}
+	got, err := g.Extract(context.Background(), model.Source{}, nil)
+	if err != nil || len(got) != 1 || calls != 3 {
+		t.Fatalf("got %v, err %v, calls %d", got, err, calls)
+	}
+}
+
+func TestRetryGivesUpAfterLastAttempt(t *testing.T) {
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusServiceUnavailable)
+		w.Write([]byte(`{"error":{"code":503,"message":"high demand"}}`))
+	}))
+	defer srv.Close()
+
+	g := NewGemini("k", "")
+	g.BaseURL = srv.URL
+	g.RetryDelays = []time.Duration{time.Millisecond, time.Millisecond}
+	_, err := g.Extract(context.Background(), model.Source{}, nil)
+	if calls != 3 || err == nil || !strings.Contains(err.Error(), "high demand") || !strings.Contains(err.Error(), "after 3 attempts") {
+		t.Fatalf("calls %d, err %v", calls, err)
+	}
+}
+
+func TestNoRetryOnClientErrors(t *testing.T) {
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusBadRequest)
+		w.Write([]byte(`{"error":{"code":400,"message":"bad schema"}}`))
+	}))
+	defer srv.Close()
+
+	g := NewGemini("k", "")
+	g.BaseURL = srv.URL
+	g.RetryDelays = []time.Duration{time.Millisecond}
+	if _, err := g.Extract(context.Background(), model.Source{}, nil); err == nil || calls != 1 {
+		t.Fatalf("calls %d, err %v", calls, err)
+	}
+}
+
+func TestRetryStopsWhenContextEnds(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "30")
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+
+	g := NewGemini("k", "")
+	g.BaseURL = srv.URL
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err := g.Extract(ctx, model.Source{}, nil)
+	if err == nil || time.Since(start) > 5*time.Second {
+		t.Fatalf("err %v after %s", err, time.Since(start))
 	}
 }
 

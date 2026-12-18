@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"weave/internal/ai"
 	"weave/internal/model"
@@ -35,9 +36,29 @@ type harness struct {
 	dist  string
 }
 
+// tempDir is t.TempDir without its strict cleanup: on Windows, antivirus or
+// indexers briefly hold freshly written files open, which makes t.TempDir's
+// RemoveAll fail the test. Removal is retried and then left to the OS.
+func tempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "weave-api-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		for attempt := range 10 {
+			if os.RemoveAll(dir) == nil {
+				return
+			}
+			time.Sleep(time.Duration(attempt+1) * 50 * time.Millisecond)
+		}
+	})
+	return dir
+}
+
 func newHarness(t *testing.T) *harness {
 	t.Helper()
-	dir := t.TempDir()
+	dir := tempDir(t)
 	st := store.New(filepath.Join(dir, "data"))
 	ext := &stubExtractor{}
 	dist := filepath.Join(dir, "dist")
