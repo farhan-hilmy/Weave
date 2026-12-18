@@ -67,6 +67,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/projects/{projectId}/proposals", s.restPropose)
 
 	mux.HandleFunc("POST /api/mcp", s.handleMCP)
+	mux.HandleFunc("/api/mcp", mcpMethodNotAllowed)
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, errBody("Not found"))

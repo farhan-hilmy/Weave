@@ -108,9 +108,40 @@ func markUsed(db *model.Database, in *model.Integration, actionNote, projectID s
 	}
 }
 
+// MCP protocol versions this server speaks, newest first. All use the
+// Streamable HTTP transport as implemented here: one JSON-RPC message per
+// POST, answered with a single JSON response (no server-sent events).
+var mcpProtocolVersions = []string{"2025-06-18", "2025-03-26", "2024-11-05"}
+
+// negotiateProtocolVersion echoes the client's requested version when it is
+// supported, and otherwise offers the newest one (the client then decides
+// whether to continue).
+func negotiateProtocolVersion(requested string) string {
+	if slices.Contains(mcpProtocolVersions, requested) {
+		return requested
+	}
+	return mcpProtocolVersions[0]
+}
+
+// mcpMethodNotAllowed answers GET and DELETE on the MCP endpoint. GET would
+// open a server-to-client event stream and DELETE would end a session;
+// Weave offers neither, and 405 tells clients to carry on with POST only.
+func mcpMethodNotAllowed(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Allow", http.MethodPost)
+	writeJSON(w, http.StatusMethodNotAllowed, errBody("Use POST for MCP requests; this server does not offer a GET event stream or sessions."))
+}
+
 func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 	b, okBody := readBody(w, r)
 	if !okBody {
+		return
+	}
+
+	// Clients send the negotiated version on every request after initialize.
+	if v := r.Header.Get("MCP-Protocol-Version"); v != "" && !slices.Contains(mcpProtocolVersions, v) {
+		writeJSON(w, http.StatusBadRequest, rpcResponse{JSONRPC: "2.0", ID: b["id"], Error: &rpcError{
+			Code: -32600, Message: "Unsupported MCP-Protocol-Version: " + v,
+		}})
 		return
 	}
 
@@ -131,11 +162,23 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	method := jsval.String(b["method"])
+	_, hasID := b["id"]
+
+	// Notifications (no id) and responses to server requests need no reply:
+	// acknowledge with 202 and an empty body.
+	isNotification := !hasID && strings.HasPrefix(method, "notifications/")
+	isResponse := method == "" && (b["result"] != nil || b["error"] != nil)
+	if isNotification || isResponse {
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+
+	// Older Weave clients sent requests without an id; keep answering them.
 	rpcID := b["id"]
 	if rpcID == nil {
 		rpcID = float64(1)
 	}
-	method := jsval.String(b["method"])
 	params, _ := b["params"].(map[string]any)
 
 	resp, save := s.dispatchMCP(db, in, method, params)
@@ -170,10 +213,13 @@ func (s *Server) dispatchMCP(db *model.Database, in *model.Integration, method s
 	case "initialize":
 		markUsed(db, in, "MCP handshake initialized", "")
 		return rpcResponse{Result: map[string]any{
-			"protocolVersion": "2024-11-05",
-			"serverInfo":      map[string]any{"name": "weave-mcp-server", "version": "1.0.0"},
+			"protocolVersion": negotiateProtocolVersion(jsval.String(params["protocolVersion"])),
+			"serverInfo":      map[string]any{"name": "weave-mcp-server", "version": "1.1.0"},
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
 		}}, true
+
+	case "ping":
+		return rpcResponse{Result: map[string]any{}}, false
 
 	case "tools/list":
 		markUsed(db, in, "", "")

@@ -479,7 +479,7 @@ func TestMCP(t *testing.T) {
 
 	code, body = mcpCall(h, tok, map[string]any{"jsonrpc": "2.0", "method": "initialize"})
 	expectStatus(t, code, 200, body)
-	if body["id"] != float64(1) || body["result"].(map[string]any)["protocolVersion"] != "2024-11-05" {
+	if body["id"] != float64(1) || body["result"].(map[string]any)["protocolVersion"] != "2025-06-18" {
 		t.Fatalf("initialize = %v", body)
 	}
 	if _, hasErr := body["error"]; hasErr {
@@ -546,6 +546,74 @@ func TestMCP(t *testing.T) {
 	if body["error"].(map[string]any)["code"] != float64(-32601) {
 		t.Fatalf("unsupported method = %v", body)
 	}
+}
+
+func TestMCPStreamableHTTPCompliance(t *testing.T) {
+	h := newHarness(t)
+	tok := h.token("int_mcp_primary")
+	auth := []string{"Authorization", "Bearer " + tok}
+
+	// Version negotiation: supported versions are echoed, unknown ones get the newest.
+	for requested, want := range map[string]string{
+		"2025-06-18": "2025-06-18", "2025-03-26": "2025-03-26", "2024-11-05": "2024-11-05", "1999-01-01": "2025-06-18",
+	} {
+		_, body := mcpCall(h, tok, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize",
+			"params": map[string]any{"protocolVersion": requested}})
+		if got := body["result"].(map[string]any)["protocolVersion"]; got != want {
+			t.Errorf("initialize(%s) = %v, want %s", requested, got, want)
+		}
+	}
+
+	// Notifications and client responses: 202, empty body, nothing logged.
+	before := len(h.db().Activities)
+	for _, msg := range []map[string]any{
+		{"jsonrpc": "2.0", "method": "notifications/initialized"},
+		{"jsonrpc": "2.0", "method": "notifications/cancelled", "params": map[string]any{"requestId": 3}},
+		{"jsonrpc": "2.0", "id": 9, "result": map[string]any{}},
+	} {
+		raw, _ := json.Marshal(msg)
+		req := httptest.NewRequest("POST", "/api/mcp", bytes.NewReader(raw))
+		req.Header.Set("Authorization", "Bearer "+tok)
+		rec := httptest.NewRecorder()
+		h.h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusAccepted || rec.Body.Len() != 0 {
+			t.Errorf("%v -> %d %q, want 202 empty", msg, rec.Code, rec.Body.String())
+		}
+	}
+	if after := len(h.db().Activities); after != before {
+		t.Errorf("notifications logged %d activities", after-before)
+	}
+
+	// Notifications still need a valid token.
+	code, _ := h.do("POST", "/api/mcp", map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized"})
+	if code != http.StatusUnauthorized {
+		t.Errorf("unauthenticated notification = %d, want 401", code)
+	}
+
+	// ping answers with an empty result.
+	_, body := mcpCall(h, tok, map[string]any{"jsonrpc": "2.0", "id": "p1", "method": "ping"})
+	if res, isObj := body["result"].(map[string]any); !isObj || len(res) != 0 || body["id"] != "p1" {
+		t.Errorf("ping = %v", body)
+	}
+
+	// No event stream or sessions: GET and DELETE get 405 with Allow: POST.
+	for _, method := range []string{"GET", "DELETE"} {
+		req := httptest.NewRequest(method, "/api/mcp", nil)
+		req.Header.Set("Authorization", "Bearer "+tok)
+		rec := httptest.NewRecorder()
+		h.h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusMethodNotAllowed || rec.Header().Get("Allow") != "POST" {
+			t.Errorf("%s /api/mcp = %d Allow=%q, want 405 Allow=POST", method, rec.Code, rec.Header().Get("Allow"))
+		}
+	}
+
+	// MCP-Protocol-Version header: supported passes, unsupported is a 400.
+	code, body = h.do("POST", "/api/mcp", map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+		append(auth, "MCP-Protocol-Version", "2025-06-18")...)
+	expectStatus(t, code, 200, body)
+	code, body = h.do("POST", "/api/mcp", map[string]any{"jsonrpc": "2.0", "id": 3, "method": "tools/list"},
+		append(auth, "MCP-Protocol-Version", "2099-01-01")...)
+	expectStatus(t, code, 400, body)
 }
 
 func TestConcurrentWritesAreSerialized(t *testing.T) {

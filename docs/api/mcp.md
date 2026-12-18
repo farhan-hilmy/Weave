@@ -5,9 +5,18 @@ Weave exposes its knowledge to AI clients through the [Model Context Protocol](h
 | | |
 |---|---|
 | Endpoint | `POST /api/mcp` |
-| Protocol | JSON-RPC 2.0, one request per HTTP call |
-| Protocol version | `2024-11-05` |
+| Transport | [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#streamable-http): one JSON-RPC 2.0 message per POST, answered with a single JSON response |
+| Protocol versions | `2025-06-18` (preferred), `2025-03-26`, `2024-11-05` |
 | Auth | `Authorization: Bearer <integration token>` |
+
+Tested with the official MCP TypeScript SDK client and with `mcp-remote` (the bridge used by Claude Desktop).
+
+## Transport details
+
+- **Version negotiation.** `initialize` returns the version the client asked for if it is supported, otherwise `2025-06-18`. After that, clients send an `MCP-Protocol-Version` header; an unsupported value gets HTTP 400.
+- **Notifications** such as `notifications/initialized`, and responses sent by the client, get HTTP **202** with an empty body.
+- **No event stream and no sessions.** `GET` and `DELETE` on `/api/mcp` return HTTP **405** with `Allow: POST`. The server never sends requests or notifications to the client.
+- **Batches** (JSON arrays of messages) are not supported.
 
 ## Errors
 
@@ -37,7 +46,12 @@ A request without an `id` is answered with `"id": 1`.
 ### `initialize`
 
 ```json
-{ "jsonrpc": "2.0", "id": 1, "method": "initialize" }
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "initialize",
+  "params": { "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "my-agent", "version": "1.0.0" } }
+}
 ```
 
 ```json
@@ -45,12 +59,16 @@ A request without an `id` is answered with `"id": 1`.
   "jsonrpc": "2.0",
   "id": 1,
   "result": {
-    "protocolVersion": "2024-11-05",
-    "serverInfo": { "name": "weave-mcp-server", "version": "1.0.0" },
+    "protocolVersion": "2025-06-18",
+    "serverInfo": { "name": "weave-mcp-server", "version": "1.1.0" },
     "capabilities": { "tools": { "listChanged": false } }
   }
 }
 ```
+
+### `ping`
+
+Returns an empty result, `{ "jsonrpc": "2.0", "id": 7, "result": {} }`. Clients use it to check that the connection is alive.
 
 ### `tools/list`
 
