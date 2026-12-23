@@ -66,6 +66,20 @@ Add to `.cursor/mcp.json` (project) or `~/.cursor/mcp.json` (global):
 }
 ```
 
+### claude.ai (web and mobile)
+
+claude.ai connects from Anthropic's servers, so Weave must be on a public HTTPS address (see [Security](security.md#exposing-only-the-ai-endpoints)).
+
+Add a custom connector with the URL `https://weave.example.com/api/mcp`, and add a request header with the value `Bearer wv_live_…`. claude.ai sends the header exactly as typed, so include the word `Bearer` and the space.
+
+### ChatGPT
+
+ChatGPT also connects from its own servers and needs a public HTTPS address. It cannot send a fixed token, so it uses Weave's [OAuth sign-in](api/mcp.md#oauth-sign-in) instead, and you don't create a credential first.
+
+1. In ChatGPT's settings for custom MCP connectors, add the URL `https://weave.example.com/api/mcp` and choose **OAuth** authentication.
+2. ChatGPT opens Weave's approval page. Choose the workspace, decide whether ChatGPT may submit proposals, and click **Allow access**.
+3. A credential named after the client appears on the **Integrations** page. Revoke it there to disconnect ChatGPT.
+
 ### Any HTTP client
 
 ```bash

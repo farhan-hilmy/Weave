@@ -9,6 +9,8 @@ The server reads environment variables. It also loads a `.env` file from the dir
 | `PORT` | `3000` | Port the server listens on (all interfaces). |
 | `WEAVE_DATA_DIR` | `.weave-data` | Directory holding `db.json`. |
 | `WEAVE_DIST_DIR` | `dist` | Directory of the built frontend that the server serves. |
+| `WEAVE_PUBLIC_URL` | *(from each request)* | Public address of Weave, such as `https://weave.example.com`, used in the [OAuth](api/mcp.md#oauth-sign-in) metadata. Without it, the address comes from the request's `Host` and `X-Forwarded-Proto` headers. Set it when Weave runs behind a proxy or tunnel. |
+| `WEAVE_OAUTH_PASSWORD` | *(none)* | When set, this password must be entered on the OAuth approval page before an AI client gets access. |
 
 Frontend dev server only:
 

@@ -158,6 +158,11 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 		"Invalid integration token",
 		"Integration token has been revoked")
 	if in == nil {
+		if status == http.StatusUnauthorized {
+			// Points OAuth clients (such as ChatGPT) at the sign-in flow.
+			w.Header().Set("WWW-Authenticate",
+				fmt.Sprintf(`Bearer resource_metadata="%s"`, s.resourceMetadataURL(r)))
+		}
 		writeJSON(w, status, rpcResponse{JSONRPC: "2.0", ID: b["id"], Error: &rpcError{Code: -32001, Message: msg}})
 		return
 	}

@@ -8,6 +8,9 @@
 //	GEMINI_MODEL    Gemini model (default gemini-4-hydrogen)
 //	WEAVE_DATA_DIR  database directory (default .weave-data)
 //	WEAVE_DIST_DIR  built frontend directory (default dist)
+//	WEAVE_PUBLIC_URL      public address for OAuth metadata, e.g. https://weave.example.com
+//	                      (default: worked out from each request)
+//	WEAVE_OAUTH_PASSWORD  password required on the OAuth approval page (optional)
 package main
 
 import (
@@ -36,6 +39,8 @@ func main() {
 	st := store.New(envOr("WEAVE_DATA_DIR", ".weave-data"))
 	extractor := ai.NewGemini(os.Getenv("GEMINI_API_KEY"), os.Getenv("GEMINI_MODEL"))
 	srv := api.New(st, extractor, envOr("WEAVE_DIST_DIR", "dist"))
+	srv.PublicURL = os.Getenv("WEAVE_PUBLIC_URL")
+	srv.OAuthPassword = os.Getenv("WEAVE_OAUTH_PASSWORD")
 
 	httpServer := &http.Server{
 		Addr:              net.JoinHostPort("0.0.0.0", port),

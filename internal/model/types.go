@@ -152,6 +152,20 @@ type Database struct {
 	Versions       []KnowledgeVersion  `json:"versions"`
 	Integrations   []Integration       `json:"integrations"`
 	Activities     []ActivityLog       `json:"activities"`
+	// OAuthClients are AI clients (such as ChatGPT) that registered
+	// themselves for the MCP OAuth sign-in. Omitted while there are none, so
+	// databases without OAuth keep their original shape.
+	OAuthClients []OAuthClient `json:"oauthClients,omitempty"`
+}
+
+// OAuthClient is a client registered through OAuth dynamic client
+// registration (RFC 7591). Clients are public: they hold no secret and prove
+// themselves with PKCE instead.
+type OAuthClient struct {
+	ClientID     string   `json:"clientId"`
+	ClientName   string   `json:"clientName"`
+	RedirectURIs []string `json:"redirectUris"`
+	CreatedAt    string   `json:"createdAt"`
 }
 
 // Normalize replaces nil slices with empty ones so they encode as [] (never

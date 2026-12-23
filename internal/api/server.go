@@ -28,10 +28,19 @@ type Server struct {
 	store     *store.Store
 	extractor ai.Extractor
 	distDir   string
+	oauth     *oauthState
+
+	// PublicURL is the address AI clients reach Weave at, such as
+	// https://weave.example.com. It is used in OAuth metadata. When empty it
+	// is worked out from each request's Host and X-Forwarded-Proto headers.
+	PublicURL string
+	// OAuthPassword, when set, must be entered on the OAuth approval page
+	// before a client gets access.
+	OAuthPassword string
 }
 
 func New(st *store.Store, extractor ai.Extractor, distDir string) *Server {
-	return &Server{store: st, extractor: extractor, distDir: distDir}
+	return &Server{store: st, extractor: extractor, distDir: distDir, oauth: newOAuthState()}
 }
 
 // Handler returns the full HTTP handler: API routes plus the SPA fallback.
@@ -68,6 +77,8 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("POST /api/mcp", s.handleMCP)
 	mux.HandleFunc("/api/mcp", mcpMethodNotAllowed)
+
+	s.registerOAuthRoutes(mux)
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, errBody("Not found"))

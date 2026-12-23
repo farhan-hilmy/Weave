@@ -7,9 +7,33 @@ Weave exposes its knowledge to AI clients through the [Model Context Protocol](h
 | Endpoint | `POST /api/mcp` |
 | Transport | [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#streamable-http): one JSON-RPC 2.0 message per POST, answered with a single JSON response |
 | Protocol versions | `2025-06-18` (preferred), `2025-03-26`, `2024-11-05` |
-| Auth | `Authorization: Bearer <integration token>` |
+| Auth | `Authorization: Bearer <integration token>`, either created on the Integrations page or obtained through [OAuth sign-in](#oauth-sign-in) |
 
-Tested with the official MCP TypeScript SDK client and with `mcp-remote` (the bridge used by Claude Desktop).
+Tested with the official MCP TypeScript SDK client (fixed token and OAuth sign-in) and with `mcp-remote` (the bridge used by Claude Desktop).
+
+## OAuth sign-in
+
+Some clients, such as ChatGPT, cannot be given a fixed token. They sign in with OAuth instead, following the [MCP authorization spec](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization):
+
+1. A request without a token gets HTTP **401** with `WWW-Authenticate: Bearer resource_metadata="<base>/.well-known/oauth-protected-resource"`.
+2. The client reads the metadata and registers itself at `/oauth/register`.
+3. Your browser opens Weave's approval page. You choose the workspace, choose whether the client may submit proposals, and click **Allow access**.
+4. The client receives a token. It is an ordinary integration credential: it appears on the **Integrations** page and can be revoked there.
+
+The approval covers all *active* projects in the workspace at that moment, like a credential created on the workspace Integrations page.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /.well-known/oauth-protected-resource` | Protected resource metadata ([RFC 9728](https://www.rfc-editor.org/rfc/rfc9728)) |
+| `GET /.well-known/oauth-authorization-server` | Authorization server metadata ([RFC 8414](https://www.rfc-editor.org/rfc/rfc8414)) |
+| `POST /oauth/register` | Dynamic client registration ([RFC 7591](https://www.rfc-editor.org/rfc/rfc7591)). Public clients only (`token_endpoint_auth_method: none`). Redirect URIs must use `https`, or `http` on localhost. |
+| `GET /oauth/authorize` | The approval page. Requires PKCE with `S256`. |
+| `POST /oauth/token` | Exchanges the code for a token (`grant_type=authorization_code` with `code_verifier`). Codes are single use and expire after 5 minutes. |
+
+Tokens do not expire, so no refresh tokens are issued.
+
+!!! warning "Protect the approval page"
+    Anyone who can open `/oauth/authorize` can grant themselves access. When Weave is reachable from the internet, put the approval page behind a login (for example Cloudflare Access) or set `WEAVE_OAUTH_PASSWORD`. See [Security](../security.md).
 
 ## Transport details
 
@@ -24,7 +48,7 @@ Authentication failures return an HTTP error status with a JSON-RPC error:
 
 | HTTP | Meaning |
 |---|---|
-| 401 | Missing header or unknown token |
+| 401 | Missing header or unknown token. The `WWW-Authenticate` header points OAuth clients at the sign-in. |
 | 403 | Token has been revoked |
 
 ```json
