@@ -11,7 +11,7 @@ Weave keeps a project's knowledge — decisions, requirements, constraints, open
 1. **Import a source** — a ChatGPT, Claude or Gemini conversation, a Markdown RFC, meeting notes.
 2. **AI extracts proposals** — Gemini turns the source into candidate knowledge items, each quoting the line it came from, and flags duplicates and contradictions with existing knowledge.
 3. **A person reviews them** — approve, edit or reject. Only approved items become confirmed knowledge.
-4. **AI clients read it** — connected clients fetch confirmed knowledge and can propose new items, which go back into the review queue.
+4. **AI clients read it** — connected clients fetch confirmed knowledge and can propose new items, which go back into the review queue. Claude Desktop, Cursor and claude.ai connect with a token; ChatGPT signs in with OAuth.
 
 ## Quick start
 
@@ -43,7 +43,7 @@ Open http://localhost:5173. The first start creates a demo workspace in `.weave-
 
 ```
 cmd/weave/         Go server entry point
-internal/api/      HTTP routes, external REST API, MCP endpoint
+internal/api/      HTTP routes, external REST API, MCP endpoint, OAuth, login
 internal/store/    JSON-file database and demo data
 internal/ai/       Gemini knowledge extraction
 src/               React frontend
@@ -52,4 +52,4 @@ docs/              Documentation (published to GitHub Pages)
 
 ## Security
 
-Weave has no user login. Anyone who can reach the server can use the app and read its integration tokens. Run it on your own machine or a private network, not on the open internet. See [Security](https://farhan-hilmy.github.io/Weave/security/).
+Set `WEAVE_APP_PASSWORD` in `.env` before anyone else can reach the server: it puts the app behind a password login. Without it, anyone who can reach the server can use the app and read its integration tokens. AI clients use their own tokens or OAuth sign-in either way. See [Security](https://farhan-hilmy.github.io/Weave/security/) for putting Weave online safely.

@@ -10,7 +10,8 @@ The server reads environment variables. It also loads a `.env` file from the dir
 | `WEAVE_DATA_DIR` | `.weave-data` | Directory holding `db.json`. |
 | `WEAVE_DIST_DIR` | `dist` | Directory of the built frontend that the server serves. |
 | `WEAVE_PUBLIC_URL` | *(from each request)* | Public address of Weave, such as `https://weave.example.com`, used in the [OAuth](api/mcp.md#oauth-sign-in) metadata. Without it, the address comes from the request's `Host` and `X-Forwarded-Proto` headers. Set it when Weave runs behind a proxy or tunnel. |
-| `WEAVE_OAUTH_PASSWORD` | *(none)* | When set, this password must be entered on the OAuth approval page before an AI client gets access. |
+| `WEAVE_APP_PASSWORD` | *(none)* | Turns on the [password login](security.md#the-password-login) for the web app and its `/api` routes. AI client endpoints keep using their tokens. Without it, the app is open to anyone who can reach it. |
+| `WEAVE_OAUTH_PASSWORD` | *(none)* | Password for the OAuth approval page. With `WEAVE_APP_PASSWORD` set, being signed in is enough and this is optional. Needed when only the AI paths are public. |
 
 Frontend dev server only:
 

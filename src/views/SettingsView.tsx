@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Moon, RotateCcw, Sun } from 'lucide-react';
+import { Check, LogOut, Moon, RotateCcw, Sun } from 'lucide-react';
 import type { Project, ProjectIcon, ThemeMode, Workspace } from '../types';
 import { PROJECT_ICONS } from '../utils/format';
 import { ProjectIconGlyph } from '../components/ProjectIconGlyph';
@@ -49,6 +49,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const [confirmReset, setConfirmReset] = useState(false);
   const [confirmDeleteProj, setConfirmDeleteProj] = useState(false);
+  const [passwordEnabled, setPasswordEnabled] = useState(false);
+
+  useEffect(() => {
+    // Show "Log out" only when the server has a login (WEAVE_APP_PASSWORD).
+    fetch('/api/session')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((info) => setPasswordEnabled(Boolean(info?.passwordEnabled)))
+      .catch(() => setPasswordEnabled(false));
+  }, []);
 
   useEffect(() => {
     setWsName(workspace?.name ?? '');
@@ -326,6 +335,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <span>Reset Demo Data</span>
         </button>
       </div>
+
+      {passwordEnabled && (
+        <div className="flex items-center justify-between rounded-lg border border-neutral-200 bg-white p-5 dark:border-[#232631] dark:bg-[#12141A]">
+          <div>
+            <div className="text-sm font-medium text-neutral-900 dark:text-neutral-100">Sign Out</div>
+            <div className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+              End your session on this browser. You will need the password to open Weave again.
+            </div>
+          </div>
+          <form method="post" action="/logout" className="shrink-0">
+            <button
+              type="submit"
+              className="inline-flex items-center gap-1.5 rounded-md border border-neutral-200 bg-white px-3.5 py-2 text-xs font-medium text-neutral-700 hover:bg-neutral-50 dark:border-[#232631] dark:bg-[#181B22] dark:text-neutral-200 dark:hover:bg-[#1F232C] whitespace-nowrap"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span>Log Out</span>
+            </button>
+          </form>
+        </div>
+      )}
 
       <ConfirmDialog
         open={confirmReset}

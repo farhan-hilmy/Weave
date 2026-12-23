@@ -53,6 +53,11 @@ async function apiJson<T>(url: string, options?: RequestInit): Promise<T> {
     },
   });
   const data = await res.json();
+  if (res.status === 401 && data?.loginRequired) {
+    // Session ended: sign in again, then come back to this page.
+    window.location.href = `/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
+    throw new Error('Login required');
+  }
   if (!res.ok) {
     throw new Error(data?.error || `Request failed (${res.status})`);
   }

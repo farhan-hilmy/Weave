@@ -29,6 +29,11 @@ type Server struct {
 	extractor ai.Extractor
 	distDir   string
 	oauth     *oauthState
+	logins    *loginLimiter
+
+	// AppPassword, when set, protects the web app and its /api routes with
+	// a login page. AI client endpoints keep their own token checks.
+	AppPassword string
 
 	// PublicURL is the address AI clients reach Weave at, such as
 	// https://weave.example.com. It is used in OAuth metadata. When empty it
@@ -40,7 +45,7 @@ type Server struct {
 }
 
 func New(st *store.Store, extractor ai.Extractor, distDir string) *Server {
-	return &Server{store: st, extractor: extractor, distDir: distDir, oauth: newOAuthState()}
+	return &Server{store: st, extractor: extractor, distDir: distDir, oauth: newOAuthState(), logins: newLoginLimiter()}
 }
 
 // Handler returns the full HTTP handler: API routes plus the SPA fallback.
@@ -80,12 +85,17 @@ func (s *Server) Handler() http.Handler {
 
 	s.registerOAuthRoutes(mux)
 
+	mux.HandleFunc("GET /login", s.loginPage)
+	mux.HandleFunc("POST /login", s.loginSubmit)
+	mux.HandleFunc("POST /logout", s.logout)
+	mux.HandleFunc("GET /api/session", s.sessionInfo)
+
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, errBody("Not found"))
 	})
 	mux.HandleFunc("/", s.serveSPA)
 
-	return recoverMiddleware(mux)
+	return recoverMiddleware(s.requireLogin(mux))
 }
 
 // body is a decoded JSON request body. Handlers read it with the jsval

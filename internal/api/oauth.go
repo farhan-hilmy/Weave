@@ -293,7 +293,23 @@ func redirectError(w http.ResponseWriter, r *http.Request, redirectURI, state, c
 	redirectWith(w, r, redirectURI, p)
 }
 
+// approvalNeedsLogin: the app has a login, no separate approval password is
+// set, and the visitor is not signed in, so they must sign in first.
+func (s *Server) approvalNeedsLogin(r *http.Request) bool {
+	return s.AppPassword != "" && s.OAuthPassword == "" && !s.loggedIn(r)
+}
+
+// approvalNeedsPassword: the approval password must be typed, unless the
+// visitor is already signed in to the app.
+func (s *Server) approvalNeedsPassword(r *http.Request) bool {
+	return s.OAuthPassword != "" && !(s.AppPassword != "" && s.loggedIn(r))
+}
+
 func (s *Server) oauthAuthorizePage(w http.ResponseWriter, r *http.Request) {
+	if s.approvalNeedsLogin(r) {
+		http.Redirect(w, r, "/login?next="+url.QueryEscape(r.URL.RequestURI()), http.StatusFound)
+		return
+	}
 	q := r.URL.Query()
 	clientID := q.Get("client_id")
 	client, err := s.findClient(clientID)
@@ -345,7 +361,7 @@ func (s *Server) oauthAuthorizePage(w http.ResponseWriter, r *http.Request) {
 		renderOAuthMessage(w, http.StatusServiceUnavailable, "Too many sign-ins in progress", "Try again in a few minutes.")
 		return
 	}
-	s.renderConsent(w, http.StatusOK, id, client.ClientName, redirectURI, "")
+	s.renderConsent(w, r, http.StatusOK, id, client.ClientName, redirectURI, "")
 }
 
 func (s *Server) oauthAuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
@@ -373,9 +389,14 @@ func (s *Server) oauthAuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if s.OAuthPassword != "" &&
+	if s.approvalNeedsLogin(r) {
+		renderOAuthMessage(w, http.StatusUnauthorized, "Sign in required",
+			"Your Weave session has ended. Start the connection again from your AI client and sign in when asked.")
+		return
+	}
+	if s.approvalNeedsPassword(r) &&
 		subtle.ConstantTimeCompare([]byte(r.PostForm.Get("password")), []byte(s.OAuthPassword)) != 1 {
-		s.renderConsent(w, http.StatusUnauthorized, id, p.clientName, p.redirectURI, "Wrong approval password.")
+		s.renderConsent(w, r, http.StatusUnauthorized, id, p.clientName, p.redirectURI, "Wrong approval password.")
 		return
 	}
 
@@ -389,7 +410,7 @@ func (s *Server) oauthAuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !wsOK {
-		s.renderConsent(w, http.StatusBadRequest, id, p.clientName, p.redirectURI, "Choose a workspace.")
+		s.renderConsent(w, r, http.StatusBadRequest, id, p.clientName, p.redirectURI, "Choose a workspace.")
 		return
 	}
 	if s.takePending(id) == nil {
@@ -575,7 +596,7 @@ func renderOAuthMessage(w http.ResponseWriter, status int, title, message string
 	_ = messagePage.Execute(w, map[string]string{"Title": title, "Message": message})
 }
 
-func (s *Server) renderConsent(w http.ResponseWriter, status int, requestID, client, redirect, errMsg string) {
+func (s *Server) renderConsent(w http.ResponseWriter, r *http.Request, status int, requestID, client, redirect, errMsg string) {
 	s.store.Lock()
 	db, err := s.store.Read()
 	s.store.Unlock()
@@ -587,6 +608,6 @@ func (s *Server) renderConsent(w http.ResponseWriter, status int, requestID, cli
 	w.WriteHeader(status)
 	_ = consentPage.Execute(w, map[string]any{
 		"Client": client, "RequestID": requestID, "Redirect": redirect, "Error": errMsg,
-		"Workspaces": db.Workspaces, "NeedPassword": s.OAuthPassword != "",
+		"Workspaces": db.Workspaces, "NeedPassword": s.approvalNeedsPassword(r),
 	})
 }

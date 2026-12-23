@@ -11,6 +11,8 @@
 //	WEAVE_PUBLIC_URL      public address for OAuth metadata, e.g. https://weave.example.com
 //	                      (default: worked out from each request)
 //	WEAVE_OAUTH_PASSWORD  password required on the OAuth approval page (optional)
+//	WEAVE_APP_PASSWORD    password for the web app login (optional; without it
+//	                      the app is open to anyone who can reach it)
 package main
 
 import (
@@ -41,6 +43,7 @@ func main() {
 	srv := api.New(st, extractor, envOr("WEAVE_DIST_DIR", "dist"))
 	srv.PublicURL = os.Getenv("WEAVE_PUBLIC_URL")
 	srv.OAuthPassword = os.Getenv("WEAVE_OAUTH_PASSWORD")
+	srv.AppPassword = os.Getenv("WEAVE_APP_PASSWORD")
 
 	httpServer := &http.Server{
 		Addr:              net.JoinHostPort("0.0.0.0", port),

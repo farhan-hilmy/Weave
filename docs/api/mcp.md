@@ -33,7 +33,7 @@ The approval covers all *active* projects in the workspace at that moment, like 
 Tokens do not expire, so no refresh tokens are issued.
 
 !!! warning "Protect the approval page"
-    Anyone who can open `/oauth/authorize` can grant themselves access. When Weave is reachable from the internet, put the approval page behind a login (for example Cloudflare Access) or set `WEAVE_OAUTH_PASSWORD`. See [Security](../security.md).
+    Anyone who can open `/oauth/authorize` can grant themselves access. When Weave is reachable from the internet, set `WEAVE_APP_PASSWORD` (the page then asks you to sign in) or `WEAVE_OAUTH_PASSWORD`. See [Security](../security.md).
 
 ## Transport details
 

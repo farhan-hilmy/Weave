@@ -35,9 +35,13 @@ export default defineConfig(() => {
     },
     server: {
       // The API is served by the Go backend (`go run ./cmd/weave`, port 3000).
-      proxy: {
-        '/api': process.env.WEAVE_API_URL ?? 'http://localhost:3000',
-      },
+      // Also forward the server-rendered pages: login and the OAuth flow.
+      proxy: Object.fromEntries(
+        ['/api', '/login', '/logout', '/oauth', '/.well-known'].map((path) => [
+          path,
+          process.env.WEAVE_API_URL ?? 'http://localhost:3000',
+        ])
+      ),
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
